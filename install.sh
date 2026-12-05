@@ -70,12 +70,14 @@ case 'apk':
 PHP
 ota() { php "$W/ota.php" "$@"; }
 
-# 5. mở khoá bản phát hành
+# 5. mở khoá bản phát hành (đọc theo commit mới nhất: raw của nhánh main có thể bị cache vài phút)
 say "Xác thực license"
+SHA_MAIN="$(curl -fsSL "https://api.github.com/repos/$REPO/git/ref/heads/main" 2>/dev/null | sed -n 's/.*"sha": *"\([0-9a-f]\{40\}\)".*/\1/p' | head -1)"
+BASE="$RAW"; [ -n "$SHA_MAIN" ] && BASE="https://raw.githubusercontent.com/$REPO/$SHA_MAIN"
 ID="$(ota id "$KEY")"
-curl -fsSL "$RAW/keys/$ID.bin" -o "$W/k.bin" 2>/dev/null || die "License không hợp lệ hoặc chưa được cấp bản cài đặt."
+curl -fsSL "$BASE/keys/$ID.bin" -o "$W/k.bin" 2>/dev/null || die "License không hợp lệ hoặc chưa được cấp bản cài đặt."
 K="$(ota unwrap "$KEY" "$W/k.bin")" || die "License không hợp lệ."
-curl -fsSL "$RAW/channels/$CHANNEL.json.enc" -o "$W/c.enc" || die "Không tải được thông tin bản cài đặt."
+curl -fsSL "$BASE/channels/$CHANNEL.json.enc" -o "$W/c.enc" || die "Không tải được thông tin bản cài đặt."
 INFO="$(ota channel "$K" "$W/c.enc" "$PUB")" || die "Bản cài đặt không hợp lệ (chữ ký sai)."
 URL="$(echo "$INFO" | sed -n 1p)"; SHA="$(echo "$INFO" | sed -n 2p)"
 VER="$(echo "$INFO" | sed -n 3p)"; CODE="$(echo "$INFO" | sed -n 4p)"; BUILD="$(echo "$INFO" | sed -n 5p)"
