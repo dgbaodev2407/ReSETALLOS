@@ -117,6 +117,7 @@ if [ "$st" != OK ]; then
   r="$(su -c "$E license activate $KEY" 2>&1)"
   [ "$r" = OK ] || die "Kích hoạt không thành công: $(echo "$r" | sed 's/^ERR //' | head -1)"
 fi
+su -c "$E license key $KEY" >/dev/null 2>&1          # để launcher tự cập nhật (OTA)
 su -c "$E home && $E home go" >/dev/null 2>&1
 
 # 10. lệnh setall trong Termux
