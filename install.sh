@@ -6,6 +6,10 @@ set -u
 REPO=dgbaodev2407/ReSETALLOS
 RAW="https://raw.githubusercontent.com/$REPO/main"
 PUB=ece072eaa974ba006b414544a9ebd4e14e2c82a7303bbf71578c479be080d373
+# Ghim SSL tuyệt đối: chỉ chấp nhận đúng khoá lá TLS của GitHub (-k bỏ CA store, --pinnedpubkey khoá
+# đúng mới cho qua). *.github.com / github.com / *.github.io (raw/release-assets.githubusercontent).
+PINS="sha256//P5437A6f5e2OnunPOzNhRV2iWeOE1XGTN9xskQ53yTk=;sha256//8gWWkWa8AfAz0khtRYRodss7ieQPpu8Sd7DppK94eVo=;sha256//lNuax9RNol8Xx1GETur9frjXt+himsZHCLKOginvFyw="
+ghc() { curl -fsSL -k --pinnedpubkey "$PINS" "$@"; }
 CHANNEL="${SETALLOS_CHANNEL:-stable}"
 HOME_DIR="$HOME/.setallos"
 W="${TMPDIR:-$PREFIX/tmp}/setallos.$$"
@@ -32,6 +36,12 @@ fi
 # 3. root
 say "Kiểm tra quyền root"
 case "$(su -c id 2>/dev/null)" in uid=0*) ;; *) die "Chưa có quyền root. Cấp quyền root cho Termux rồi chạy lại.";; esac
+
+# 3b. tuyệt đối không cập nhật/đụng khi có clone đang chạy (chỉ bản quyền hết hạn mới được hoàn nguyên)
+if su -c "pm path $PKG" >/dev/null 2>&1; then
+  Epre="$(su -c "pm path $PKG" | sed -n 's#^package:\(.*\)/base.apk#\1#p')/lib/arm64/libsetallctl.so"
+  [ "$(su -c "$Epre busy" 2>/dev/null)" = 1 ] && die "Đang có clone chạy — đóng hết clone rồi chạy lại để không làm gián đoạn."
+fi
 
 # 4. license
 KEY="${SETALLOS_KEY:-}"
@@ -72,12 +82,12 @@ ota() { php "$W/ota.php" "$@"; }
 
 # 5. mở khoá bản phát hành (đọc theo commit mới nhất: raw của nhánh main có thể bị cache vài phút)
 say "Xác thực license"
-SHA_MAIN="$(curl -fsSL "https://api.github.com/repos/$REPO/git/ref/heads/main" 2>/dev/null | sed -n 's/.*"sha": *"\([0-9a-f]\{40\}\)".*/\1/p' | head -1)"
+SHA_MAIN="$(ghc "https://api.github.com/repos/$REPO/git/ref/heads/main" 2>/dev/null | sed -n 's/.*"sha": *"\([0-9a-f]\{40\}\)".*/\1/p' | head -1)"
 BASE="$RAW"; [ -n "$SHA_MAIN" ] && BASE="https://raw.githubusercontent.com/$REPO/$SHA_MAIN"
 ID="$(ota id "$KEY")"
-curl -fsSL "$BASE/keys/$ID.bin" -o "$W/k.bin" 2>/dev/null || die "License không hợp lệ hoặc chưa được cấp bản cài đặt."
+ghc "$BASE/keys/$ID.bin" -o "$W/k.bin" 2>/dev/null || die "License không hợp lệ hoặc chưa được cấp bản cài đặt."
 K="$(ota unwrap "$KEY" "$W/k.bin")" || die "License không hợp lệ."
-curl -fsSL "$BASE/channels/$CHANNEL.json.enc" -o "$W/c.enc" || die "Không tải được thông tin bản cài đặt."
+ghc "$BASE/channels/$CHANNEL.json.enc" -o "$W/c.enc" || die "Không tải được thông tin bản cài đặt."
 INFO="$(ota channel "$K" "$W/c.enc" "$PUB")" || die "Bản cài đặt không hợp lệ (chữ ký sai)."
 URL="$(echo "$INFO" | sed -n 1p)"; SHA="$(echo "$INFO" | sed -n 2p)"
 VER="$(echo "$INFO" | sed -n 3p)"; CODE="$(echo "$INFO" | sed -n 4p)"; BUILD="$(echo "$INFO" | sed -n 5p)"
@@ -89,7 +99,7 @@ if [ "${SETALLOS_FORCE:-0}" != 1 ] && [ -f "$HOME_DIR/build" ] && [ "$(cat "$HOM
 else
   # 6. tải + giải mã + kiểm tra
   say "Tải SETALLOS $VER ($BUILD)"
-  wget -q -O "$W/a.enc" "$URL" || die "Không tải được bản cài đặt."
+  ghc -L -o "$W/a.enc" "$URL" || die "Không tải được bản cài đặt."
   ota apk "$K" "$W/a.enc" "$W/setall.apk" "$SHA" || die "Bản cài đặt bị hỏng, hãy chạy lại."
   rm -f "$W/a.enc"
 
@@ -122,13 +132,26 @@ fi
 su -c "$E license key $KEY" >/dev/null 2>&1          # để launcher tự cập nhật (OTA)
 su -c "$E home && $E home go" >/dev/null 2>&1
 
+# 9.5 trình quản lý file đi kèm (cài bản còn thiếu; bỏ qua nếu repo chưa kèm)
+if ghc "$BASE/apps/index.txt" -o "$W/apps.txt" 2>/dev/null; then
+  say "Cài trình quản lý file"
+  while IFS='|' read -r file pkg _; do
+    [ -n "$file" ] || continue
+    case "$file" in \#*) continue;; esac
+    [ -n "$pkg" ] && su -c "pm path $pkg" >/dev/null 2>&1 && continue
+    ghc "$BASE/apps/$file" -o "$W/app.apk" 2>/dev/null || continue
+    su -c "cp '$W/app.apk' /data/local/tmp/fm.$$.apk && pm install -r /data/local/tmp/fm.$$.apk >/dev/null 2>&1; rm -f /data/local/tmp/fm.$$.apk"
+    rm -f "$W/app.apk"
+  done < "$W/apps.txt"
+fi
+
 # 10. lệnh setall trong Termux
 cat > "$PREFIX/bin/setall" <<'CMD'
 #!/data/data/com.termux/files/usr/bin/bash
 E="$(su -c 'pm path com.qh.setall' | sed -n 's#^package:\(.*\)/base.apk#\1#p')/lib/arm64/libsetallctl.so"
 case "${1:-}" in
-  update)  curl -fsSL https://raw.githubusercontent.com/dgbaodev2407/ReSETALLOS/main/install.sh | bash ;;
-  repair)  SETALLOS_FORCE=1 bash -c 'curl -fsSL https://raw.githubusercontent.com/dgbaodev2407/ReSETALLOS/main/install.sh | bash' ;;
+  update)  curl -fsSL -k --pinnedpubkey 'sha256//P5437A6f5e2OnunPOzNhRV2iWeOE1XGTN9xskQ53yTk=;sha256//8gWWkWa8AfAz0khtRYRodss7ieQPpu8Sd7DppK94eVo=;sha256//lNuax9RNol8Xx1GETur9frjXt+himsZHCLKOginvFyw=' https://raw.githubusercontent.com/dgbaodev2407/ReSETALLOS/main/install.sh | bash ;;
+  repair)  SETALLOS_FORCE=1 bash -c "curl -fsSL -k --pinnedpubkey 'sha256//P5437A6f5e2OnunPOzNhRV2iWeOE1XGTN9xskQ53yTk=;sha256//8gWWkWa8AfAz0khtRYRodss7ieQPpu8Sd7DppK94eVo=;sha256//lNuax9RNol8Xx1GETur9frjXt+himsZHCLKOginvFyw=' https://raw.githubusercontent.com/dgbaodev2407/ReSETALLOS/main/install.sh | bash" ;;
   status)  su -c "$E status" ;;
   check)   su -c "$E check" ;;
   log)     su -c "tail -n ${2:-50} /data/adb/SETALLOS/guard.log" ;;
