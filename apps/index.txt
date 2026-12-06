@@ -1,0 +1,2 @@
+# Trình quản lý file đi kèm. Mỗi dòng: <tên apk>|<package>
+mt.apk|bin.mt.plus
