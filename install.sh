@@ -67,7 +67,7 @@ case 'id': echo hash('sha256', 'SETALLOS/id/v1:' . $a[2]); break;
 case 'unwrap': echo bin2hex(open_(hash('sha256', 'SETALLOS/wrap/v1:' . $a[2], true), file_get_contents($a[3]), 'key')); break;
 case 'channel':
     $j = json_decode(open_(hex2bin($a[2]), file_get_contents($a[3]), 'channel'), true);
-    $c = implode('|', ['SETALLOS', $j['channel'], $j['version'], $j['code'], $j['build'], $j['apk']['sha256'], $j['apk']['size'], $j['apk']['url'], $j['notes'] ?? '']);
+    $c = implode('|', ['SETALLOS', $j['channel'], $j['version'], $j['code'], $j['build'], $j['apk']['sha256'], $j['apk']['size'], $j['apk']['url']]);
     if (!sodium_crypto_sign_verify_detached(hex2bin($j['sig']), $c, hex2bin($a[4]))) exit(4);
     echo implode("\n", [$j['apk']['url'], $j['apk']['sha256'], $j['version'], $j['code'], $j['build']]), "\n";
     break;
