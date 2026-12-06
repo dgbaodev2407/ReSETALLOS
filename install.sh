@@ -5,6 +5,7 @@
 set -u
 REPO=dgbaodev2407/ReSETALLOS
 RAW="https://raw.githubusercontent.com/$REPO/main"
+LIC_URL="https://setallos-license.dgbaodev.workers.dev"
 PUB=ece072eaa974ba006b414544a9ebd4e14e2c82a7303bbf71578c479be080d373
 # Ghim SSL tuyệt đối: chỉ chấp nhận đúng khoá lá TLS của GitHub (-k bỏ CA store, --pinnedpubkey khoá
 # đúng mới cho qua). *.github.com / github.com / *.github.io (raw/release-assets.githubusercontent).
@@ -65,6 +66,15 @@ $a = $argv;
 switch ($a[1]) {
 case 'id': echo hash('sha256', 'SETALLOS/id/v1:' . $a[2]); break;
 case 'unwrap': echo bin2hex(open_(hash('sha256', 'SETALLOS/wrap/v1:' . $a[2], true), file_get_contents($a[3]), 'key')); break;
+case 'otareq':   // yêu cầu khoá bản cài tới máy chủ license: chứng minh có key bằng HMAC, key không đi qua mạng
+    $k = $a[2]; $kid = hash('sha256', 'SETALLOS/kid/v1:' . $k); $ts = time(); $n = bin2hex(random_bytes(16));
+    $mac = hash_hmac('sha256', "SETALLOS/ota/v1|$kid|{$a[3]}|$ts|$n", hash('sha256', 'SETALLOS/kauth/v1:' . $k, true));
+    echo json_encode(['kid' => $kid, 'channel' => $a[3], 'ts' => $ts, 'nonce' => $n, 'mac' => $mac]); break;
+case 'otakey':
+    $r = json_decode((string)@file_get_contents($a[2]), true);
+    if (($r['ok'] ?? false) === true && ($b = base64_decode($r['key'] ?? '', true)) !== false) { file_put_contents($a[3], $b); break; }
+    if (in_array($r['code'] ?? '', ['notfound', 'revoked', 'expired'], true)) { echo $r['code']; exit(6); }
+    exit(7);
 case 'channel':
     $j = json_decode(open_(hex2bin($a[2]), file_get_contents($a[3]), 'channel'), true);
     $c = implode('|', ['SETALLOS', $j['channel'], $j['version'], $j['code'], $j['build'], $j['apk']['sha256'], $j['apk']['size'], $j['apk']['url']]);
@@ -85,10 +95,24 @@ say "Xác thực license"
 SHA_MAIN="$(ghc "https://api.github.com/repos/$REPO/git/ref/heads/main" 2>/dev/null | sed -n 's/.*"sha": *"\([0-9a-f]\{40\}\)".*/\1/p' | head -1)"
 BASE="$RAW"; [ -n "$SHA_MAIN" ] && BASE="https://raw.githubusercontent.com/$REPO/$SHA_MAIN"
 ID="$(ota id "$KEY")"
-ghc "$BASE/keys/$ID.bin" -o "$W/k.bin" 2>/dev/null || die "License không hợp lệ hoặc chưa được cấp bản cài đặt."
-K="$(ota unwrap "$KEY" "$W/k.bin")" || die "License không hợp lệ."
 ghc "$BASE/channels/$CHANNEL.json.enc" -o "$W/c.enc" || die "Không tải được thông tin bản cài đặt."
-INFO="$(ota channel "$K" "$W/c.enc" "$PUB")" || die "Bản cài đặt không hợp lệ (chữ ký sai)."
+# khoá mở bản cài: hỏi máy chủ license trước; không hỏi được thì dùng keys/<id>.bin trên repo
+K=""; INFO=""
+if curl -sS --connect-timeout 10 --max-time 25 -H 'Content-Type: application/json' \
+     --data "$(ota otareq "$KEY" "$CHANNEL")" "$LIC_URL/v1/ota" -o "$W/o.json" 2>/dev/null; then
+  rc=0; code="$(ota otakey "$W/o.json" "$W/ks.bin")" || rc=$?
+  case "$rc:$code" in
+    6:notfound) die "Key không tồn tại." ;;
+    6:revoked)  die "Key đã bị khoá." ;;
+    6:expired)  die "Key đã hết hạn." ;;
+    0:*) K="$(ota unwrap "$KEY" "$W/ks.bin" 2>/dev/null)" && INFO="$(ota channel "$K" "$W/c.enc" "$PUB" 2>/dev/null)" || { K=""; INFO=""; } ;;
+  esac
+fi
+if [ -z "$INFO" ]; then
+  ghc "$BASE/keys/$ID.bin" -o "$W/k.bin" 2>/dev/null || die "License không hợp lệ hoặc chưa được cấp bản cài đặt."
+  K="$(ota unwrap "$KEY" "$W/k.bin")" || die "License không hợp lệ."
+  INFO="$(ota channel "$K" "$W/c.enc" "$PUB")" || die "Bản cài đặt không hợp lệ (chữ ký sai)."
+fi
 URL="$(echo "$INFO" | sed -n 1p)"; SHA="$(echo "$INFO" | sed -n 2p)"
 VER="$(echo "$INFO" | sed -n 3p)"; CODE="$(echo "$INFO" | sed -n 4p)"; BUILD="$(echo "$INFO" | sed -n 5p)"
 printf '%s' "$KEY" > "$HOME_DIR/key"; chmod 600 "$HOME_DIR/key"
