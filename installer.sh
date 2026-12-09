@@ -28,6 +28,3 @@ run_root() {
 run_root "/tmp/setall-install -k $KEY"
 rm -f /tmp/setall-install
 
-stty echo
-stty sane
-reset
