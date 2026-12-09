@@ -1,0 +1,10 @@
+# Trình quản lý file đi kèm. Mỗi dòng: <tên apk>|<package>  (cài theo thứ tự, bỏ qua nếu đã có)
+mt.apk|bin.mt.plus
+zarchiver.apk|ru.zdevs.zarchiver
+mixplorer.apk|com.mixplorer
+mix-archive.apk|com.mixplorer.addon.archive
+mix-codecs.apk|com.mixplorer.addon.codecs
+mix-encrypt.apk|com.mixplorer.addon.encrypt
+mix-image.apk|com.mixplorer.addon.image
+mix-pdf.apk|com.mixplorer.addon.pdf
+mix-tagger.apk|com.mixplorer.addon.tagger
