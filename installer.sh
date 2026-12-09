@@ -7,15 +7,9 @@ termux-setup-storage
 yes | pkg update
 yes | pkg upgrade
 
-echo "Nhập license key:"
-read -r KEY
-if [ -z "$KEY" ]; then
-    echo "Chưa nhập key"
-    exit 1
-fi
-
-curl -fsSLo /tmp/setall-install https://github.com/dgbaodev2407/ReSETALLOS/releases/latest/download/install
-chmod 755 /tmp/setall-install
+T="$PREFIX/tmp/setall-install"
+curl -fsSLo "$T" https://github.com/dgbaodev2407/ReSETALLOS/releases/latest/download/install
+chmod 755 "$T"
 
 run_root() {
     if [ "$(id -u)" = "0" ]; then
@@ -25,6 +19,5 @@ run_root() {
     fi
 }
 
-run_root "/tmp/setall-install -k $KEY"
-rm -f /tmp/setall-install
-
+run_root "$T"
+rm -f "$T"
