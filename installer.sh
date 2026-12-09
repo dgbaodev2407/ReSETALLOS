@@ -1,23 +1,14 @@
 #!/bin/bash
-cd /data/data/com.termux/files/home/
-if [ -e "/data/data/com.termux/files/home/storage" ]; then
-    rm -rf /data/data/com.termux/files/home/storage
-fi
-termux-setup-storage
-yes | pkg update
-yes | pkg upgrade
+set -eu
 
-T="$PREFIX/tmp/setall-install"
-curl -fsSLo "$T" https://github.com/dgbaodev2407/ReSETALLOS/releases/latest/download/install
+REPO="dgbaodev2407/ReSETALLOS"
+T="${PREFIX:-/data/data/com.termux/files/usr}/tmp/setall-install"
+mkdir -p "$(dirname "$T")"
+curl -fsSL "https://github.com/$REPO/releases/latest/download/install" -o "$T"
 chmod 755 "$T"
 
-run_root() {
-    if [ "$(id -u)" = "0" ]; then
-        sh -c "$*"
-    else
-        su -c "$*"
-    fi
-}
-
-run_root "$T"
-rm -f "$T"
+if [ "$(id -u)" = 0 ]; then
+    exec "$T"
+else
+    exec su -c "$T"
+fi
